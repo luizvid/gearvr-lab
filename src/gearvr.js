@@ -19,13 +19,26 @@ export const CMD = {
   VR_MODE: [0x08, 0x00],
 };
 
-// Activation sequences to try when no sensor data arrives.
+// Activation sequences. The first one is the default ('vr→sensor' works on the tested unit).
 export const ACTIVATION_VARIANTS = {
-  'sensor→vr→sensor': [CMD.SENSOR, CMD.VR_MODE, CMD.SENSOR],
   'vr→sensor': [CMD.VR_MODE, CMD.SENSOR],
+  'sensor→vr→sensor': [CMD.SENSOR, CMD.VR_MODE, CMD.SENSOR],
   'sensor×2, vr×2': [CMD.SENSOR, CMD.SENSOR, CMD.VR_MODE, CMD.VR_MODE],
   'lpm off + sensor': [CMD.LPM_DISABLE, CMD.SENSOR, CMD.VR_MODE, CMD.SENSOR],
 };
+
+export const DEFAULT_VARIANT = Object.keys(ACTIVATION_VARIANTS)[0];
+
+// Activation choice is shared by the lab and the game (same origin).
+const VARIANT_KEY = 'gearvr-variant';
+export function loadVariant() {
+  try {
+    const v = globalThis.localStorage?.getItem(VARIANT_KEY);
+    if (v && ACTIVATION_VARIANTS[v]) return v;
+  } catch {}
+  return DEFAULT_VARIANT;
+}
+export function saveVariant(v) { try { globalThis.localStorage?.setItem(VARIANT_KEY, v); } catch {} }
 
 const ACCEL_SCALE = 10000 * 9.80665 / 2048 * 0.00001; // arbitrary units; normalized in fusion
 const GYRO_SCALE = 10000 * 0.017453292 / 14.285 * 0.0001; // rad/s
@@ -137,7 +150,7 @@ export class GearVRController {
     return typeof navigator !== 'undefined' && !!navigator.bluetooth;
   }
 
-  async connect(variant = 'sensor→vr→sensor') {
+  async connect(variant = DEFAULT_VARIANT) {
     this.onState('requesting');
     this.device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'Gear VR' }, { services: [UUID.SERVICE] }],
@@ -163,7 +176,7 @@ export class GearVRController {
   }
 
   async activate(variant) {
-    const seq = ACTIVATION_VARIANTS[variant] || ACTIVATION_VARIANTS['sensor→vr→sensor'];
+    const seq = ACTIVATION_VARIANTS[variant] || ACTIVATION_VARIANTS[DEFAULT_VARIANT];
     for (const cmd of seq) {
       await this.send(cmd);
       await new Promise((r) => setTimeout(r, 60));

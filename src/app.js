@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GearVRController, ACTIVATION_VARIANTS, CMD, parsePacket } from './gearvr.js';
+import { GearVRController, ACTIVATION_VARIANTS, CMD, parsePacket, loadVariant, saveVariant } from './gearvr.js';
 import { ImuFusion, loadAxes, saveAxes, clearAxes, solveAxes } from './imu.js';
 
 const $ = (s) => document.querySelector(s);
@@ -282,6 +282,8 @@ function handleButtons(b) {
 // ---------- Connection UI ----------
 const variantSel = $('#variant');
 Object.keys(ACTIVATION_VARIANTS).forEach((k) => variantSel.append(new Option(k, k)));
+variantSel.value = loadVariant();
+variantSel.addEventListener('change', () => saveVariant(variantSel.value));
 const statusEl = $('#status');
 function setStatus(s) {
   statusEl.textContent = s;

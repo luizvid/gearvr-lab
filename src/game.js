@@ -1,4 +1,4 @@
-import { GearVRController, ACTIVATION_VARIANTS, parsePacket } from './gearvr.js';
+import { GearVRController, ACTIVATION_VARIANTS, parsePacket, loadVariant, saveVariant } from './gearvr.js';
 import { AimTracker } from './aim.js';
 import { loadAxes } from './imu.js';
 
@@ -7,7 +7,7 @@ const canvas = $('#game');
 const ctx = canvas.getContext('2d');
 
 // ---------- Settings ----------
-const DEFAULTS = { spanDeg: 40, invertX: false, invertY: false, smoothing: true, variant: Object.keys(ACTIVATION_VARIANTS)[0] };
+const DEFAULTS = { spanDeg: 40, invertX: false, invertY: false, smoothing: true };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('pulso-settings') || '{}')); } catch {}
 const save = () => { try { localStorage.setItem('pulso-settings', JSON.stringify(settings)); } catch {} };
@@ -72,8 +72,8 @@ $('#axes-hint').hidden = axesCalibrated;
 
 const variantSel = $('#in-variant');
 Object.keys(ACTIVATION_VARIANTS).forEach((k) => variantSel.append(new Option(k, k)));
-variantSel.value = settings.variant;
-variantSel.addEventListener('change', () => { settings.variant = variantSel.value; save(); });
+variantSel.value = loadVariant();
+variantSel.addEventListener('change', () => saveVariant(variantSel.value));
 
 $('#in-span').value = settings.spanDeg;
 $('#out-span').textContent = settings.spanDeg;
@@ -106,7 +106,7 @@ $('#btn-connect').addEventListener('click', async () => {
       },
       onLog: (m) => console.info('[gearvr]', m),
     });
-    await ctrl.connect(settings.variant);
+    await ctrl.connect(variantSel.value);
     input = 'controller';
     tracker.startBiasCalibration(120);
     showMode('calib');
