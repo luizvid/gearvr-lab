@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090f">
+<title>Pulso — mira com Gear VR Controller</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="../src/game.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<section id="menu" class="overlay">
+  <div class="panel">
+    <h1>PULSO</h1>
+    <p class="tag">Aponte o controle para a TV, mire e dispare antes que os alvos sumam.</p>
+
+    <div class="actions">
+      <button id="btn-connect" class="primary">Conectar controle</button>
+      <button id="btn-mouse">Jogar com mouse / toque</button>
+      <button id="btn-fullscreen">Tela cheia</button>
+    </div>
+    <p id="conn" class="mono small">controle: desconectado</p>
+
+    <div class="howto">
+      <div><kbd>HOME</kbd> + <kbd>GATILHO</kbd><span>centraliza a mira (aponte para o meio da TV)</span></div>
+      <div><kbd>GATILHO</kbd><span>dispara / começa</span></div>
+      <div><kbd>BACK</kbd><span>pausa / volta</span></div>
+      <div><kbd>VOL ±</kbd><span>sensibilidade</span></div>
+    </div>
+
+    <details>
+      <summary>Ajustes</summary>
+      <label>Ângulo para cruzar a tela <output id="out-span"></output>°
+        <input id="in-span" type="range" min="15" max="90" step="1"></label>
+      <label class="check"><input id="in-invx" type="checkbox"> inverter horizontal</label>
+      <label class="check"><input id="in-invy" type="checkbox"> inverter vertical</label>
+      <label class="check"><input id="in-smooth" type="checkbox"> suavizar mira</label>
+      <label>Ativação BLE <select id="in-variant"></select></label>
+    </details>
+  </div>
+</section>
+
+<section id="calib" class="overlay hidden">
+  <div class="panel center">
+    <div class="target-icon"></div>
+    <h2>Aponte para o centro da TV</h2>
+    <p>Segure <kbd>HOME</kbd> e aperte o <kbd>GATILHO</kbd></p>
+    <p class="small muted">Calibrando giroscópio… mantenha o controle parado por 2 s antes.</p>
+  </div>
+</section>
+
+<section id="over" class="overlay hidden">
+  <div class="panel center">
+    <h2>Fim de rodada</h2>
+    <p id="final-score" class="big">0</p>
+    <p id="final-stats" class="mono"></p>
+    <p id="final-best" class="small muted"></p>
+    <p class="small">Gatilho para jogar de novo · Back para o menu</p>
+  </div>
+</section>
+
+<div id="toast" class="toast"></div>
+
+<script type="module" src="../src/game.js"></script>
+</body>
+</html>

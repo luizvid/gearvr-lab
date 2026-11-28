@@ -41,7 +41,7 @@ const fusion = new Madgwick(settings.beta);
 const state = {
   connected: false, pkt: null, rate: 0, lastT: 0,
   bias: [0, 0, 0], calib: null, // {sum:[], n, target}
-  homeDownAt: 0, prevButtons: {},
+  prevButtons: {},
 };
 const sensorQ = new THREE.Quaternion();
 const recenterQ = new THREE.Quaternion();
@@ -104,13 +104,11 @@ function recenter() {
 
 function handleButtons(b) {
   const p = state.prevButtons;
-  if (b.home && !p.home) state.homeDownAt = performance.now();
-  if (b.home && state.homeDownAt && performance.now() - state.homeDownAt > 800) {
-    state.homeDownAt = 0;
-    recenter();
+  // HOME held + TRIGGER = recenter; TRIGGER alone = interact.
+  if (b.trigger && !p.trigger) {
+    if (b.home) recenter();
+    else onTrigger();
   }
-  if (!b.home) state.homeDownAt = 0;
-  if (b.trigger && !p.trigger) onTrigger();
   if (b.back && !p.back && stereo.active) stopStereo();
   state.prevButtons = { ...b };
 }
