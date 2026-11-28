@@ -1,6 +1,6 @@
 // Turns Gear VR controller packets into a 2D screen pointer (Wii-remote style aiming).
 // Calibration gesture: hold HOME and press TRIGGER -> current direction becomes screen center.
-import { Madgwick } from './gearvr.js';
+import { ImuFusion } from './imu.js';
 
 /** One Euro filter: low jitter when still, low lag when moving fast. */
 export class OneEuro {
@@ -43,10 +43,10 @@ export class AimTracker {
       smoothing: true,
       ...opts,
     };
-    this.fusion = new Madgwick(this.opts.fusionBeta);
-    this.bias = [0, 0, 0];
-    this.biasCalib = null;
-    this.still = { n: 0, sum: [0, 0, 0] };
+    this.fusion = new ImuFusion({ beta: this.opts.fusionBeta });
+    this.fusion
+      .on('bias', (d) => this.emit('bias', d))
+      .on('biasRetry', (std) => this.emit('biasRetry', std));
     this.ref = null;
     this.heading = 0;
     this.pitch = 0;
@@ -56,7 +56,6 @@ export class AimTracker {
     this.rawY = 0.5;
     this.buttons = {};
     this.comboArmed = false;
-    this.lastT = 0;
     this.fx = new OneEuro();
     this.fy = new OneEuro();
     this.listeners = {};
@@ -72,9 +71,11 @@ export class AimTracker {
     if ('fusionBeta' in opts) this.fusion.beta = opts.fusionBeta;
   }
 
+  get bias() { return this.fusion.bias; }
+
   /** Average gyro over n packets while the controller rests, to remove drift. */
   startBiasCalibration(n = 120) {
-    this.biasCalib = { sum: [0, 0, 0], n: 0, target: n };
+    this.fusion.startBiasCalibration(n);
   }
 
   /** Make the current pointing direction the screen center. */
@@ -88,12 +89,8 @@ export class AimTracker {
 
   /** @param pkt parsed packet from parsePacket(); @param nowMs timestamp in ms */
   update(pkt, nowMs = performance.now()) {
-    const dt = this.lastT ? Math.min(0.05, Math.max(0.001, (nowMs - this.lastT) / 1000)) : 1 / 60;
-    this.lastT = nowMs;
-    this._updateBias(pkt.gyro);
-
-    const g = pkt.gyro.map((v, i) => v - this.bias[i]);
-    const [w, x, y, z] = this.fusion.update(g[0], g[1], g[2], pkt.accel[0], pkt.accel[1], pkt.accel[2], dt);
+    const [w, x, y, z] = this.fusion.update(pkt, nowMs);
+    const dt = this.fusion.lastDt;
 
     // Controller tip (+y body axis) expressed in the world frame.
     const fx = 2 * (x * y - w * z);
@@ -119,28 +116,6 @@ export class AimTracker {
 
     this._updateButtons(pkt.buttons);
     this.emit('move', this);
-  }
-
-  _updateBias(gyro) {
-    if (this.biasCalib) {
-      const c = this.biasCalib;
-      for (let i = 0; i < 3; i++) c.sum[i] += gyro[i];
-      if (++c.n >= c.target) {
-        this.bias = c.sum.map((s) => s / c.n);
-        this.biasCalib = null;
-        this.emit('bias', this.bias);
-      }
-      return;
-    }
-    // Slowly track bias whenever the controller is resting (drift compensation).
-    const resting = gyro.every((v, i) => Math.abs(v - this.bias[i]) < 0.03);
-    if (!resting) { this.still = { n: 0, sum: [0, 0, 0] }; return; }
-    const s = this.still;
-    for (let i = 0; i < 3; i++) s.sum[i] += gyro[i];
-    if (++s.n >= 90) {
-      this.bias = this.bias.map((b, i) => b * 0.7 + (s.sum[i] / s.n) * 0.3);
-      this.still = { n: 0, sum: [0, 0, 0] };
-    }
   }
 
   _updateButtons(b) {

@@ -98,8 +98,21 @@
       <label class="check"><input type="checkbox" data-setting="invY"> inverter eixo Y</label>
       <label class="check"><input type="checkbox" data-setting="invZ"> inverter eixo Z</label>
       <label class="check"><input type="checkbox" data-setting="bigEndian"> int16 big-endian</label>
-      <button id="reset-settings">Restaurar padrões</button>
+      <div class="row wrap">
+        <button id="reset-mount">Zerar offset de inclinação</button>
+        <button id="reset-settings">Restaurar padrões</button>
+      </div>
     </details>
+  </section>
+
+  <section class="card">
+    <h2>Diagnóstico</h2>
+    <p class="small muted">Segure o controle nivelado, apontando para frente e parado. Toque em Medir (3 s), depois em Copiar, e cole o resultado no chat.</p>
+    <div class="row">
+      <button id="diag-run" class="primary">Medir (3 s)</button>
+      <button id="diag-copy">Copiar</button>
+    </div>
+    <pre id="diag-out" class="mono small"></pre>
   </section>
 
   <section class="card">

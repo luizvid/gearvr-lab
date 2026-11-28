@@ -49,7 +49,13 @@ export function parsePacket(dv, opts = {}) {
   const ty = (((b(55) & 0x03) << 8) + b(56)) & 0x3ff;
 
   return {
-    timestamp: (b(0) | (b(1) << 8) | (b(2) << 16)) >>> 0,
+    timestamp: dv.getUint32(0, true),
+    // Bytes 16-31 look like a second IMU frame (ts, accel, gyro); exposed for diagnostics only.
+    frame1: {
+      timestamp: dv.getUint32(16, true),
+      accel: [i16(20) * ACCEL_SCALE, i16(22) * ACCEL_SCALE, i16(24) * ACCEL_SCALE],
+      gyro: [i16(26) * GYRO_SCALE, i16(28) * GYRO_SCALE, i16(30) * GYRO_SCALE],
+    },
     accel: [i16(4) * ACCEL_SCALE, i16(6) * ACCEL_SCALE, i16(8) * ACCEL_SCALE],
     gyro: [i16(10) * GYRO_SCALE, i16(12) * GYRO_SCALE, i16(14) * GYRO_SCALE],
     mag: [i16(32) * MAG_SCALE, i16(34) * MAG_SCALE, i16(36) * MAG_SCALE],

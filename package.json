@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/gearvr.test.mjs test/aim.test.mjs"
+    "test": "node --test test/gearvr.test.mjs test/aim.test.mjs test/imu.test.mjs"
   }
 }

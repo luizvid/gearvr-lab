@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GearVRController, Madgwick, ACTIVATION_VARIANTS, CMD, parsePacket } from './gearvr.js';
+import { GearVRController, ACTIVATION_VARIANTS, CMD, parsePacket } from './gearvr.js';
+import { ImuFusion } from './imu.js';
 
 const $ = (s) => document.querySelector(s);
 const logEl = $('#log');
@@ -37,12 +38,22 @@ $('#reset-settings').addEventListener('click', () => {
 });
 
 // ---------- Controller state ----------
-const fusion = new Madgwick(settings.beta);
-const state = {
-  connected: false, pkt: null, rate: 0, lastT: 0,
-  bias: [0, 0, 0], calib: null, // {sum:[], n, target}
-  prevButtons: {},
-};
+const fusion = new ImuFusion({ beta: settings.beta });
+fusion
+  .on('bias', ({ bias, std }) => log(`bias gyro (rad/s): ${bias.map((v) => v.toFixed(4)).join(', ')} · ruído ${std.toFixed(4)}`))
+  .on('biasRetry', (std) => log(`controle mexeu durante a calibração (ruído ${std.toFixed(3)}), repetindo — deixe parado`))
+  .on('clock', (tps) => log(`relógio do controle: ${Math.round(tps)} ticks/s — dt pelo timestamp do dispositivo`));
+const state = { connected: false, pkt: null, rate: 0, prevButtons: {} };
+
+// Fixed body-frame offset that compensates how the IMU sits inside the controller.
+// Learned by HOME+TRIGGER (pitch part) and kept across sessions.
+const mountQ = new THREE.Quaternion();
+try {
+  const m = JSON.parse(localStorage.getItem('gearvr-mount') || 'null');
+  if (Array.isArray(m) && m.length === 4) mountQ.fromArray(m);
+} catch {}
+const saveMount = () => { try { localStorage.setItem('gearvr-mount', JSON.stringify(mountQ.toArray())); } catch {} };
+const mountPitchDeg = () => THREE.MathUtils.radToDeg(2 * Math.atan2(mountQ.x, mountQ.w));
 const sensorQ = new THREE.Quaternion();
 const recenterQ = new THREE.Quaternion();
 const controllerQ = new THREE.Quaternion();
@@ -55,38 +66,30 @@ let rateCount = 0;
 setInterval(() => { state.rate = rateCount; rateCount = 0; }, 1000);
 
 function startCalibration(n = 150) {
-  state.calib = { sum: [0, 0, 0], n: 0, target: n };
+  fusion.startBiasCalibration(n);
   log('calibrando gyro — mantenha o controle parado…');
 }
 
 function onData(pkt) {
   rateCount++;
-  const now = performance.now();
-  const dt = state.lastT ? Math.min(0.05, Math.max(0.001, (now - state.lastT) / 1000)) : 1 / 60;
-  state.lastT = now;
   state.pkt = pkt;
-
-  if (state.calib) {
-    const c = state.calib;
-    for (let i = 0; i < 3; i++) c.sum[i] += pkt.gyro[i];
-    if (++c.n >= c.target) {
-      state.bias = c.sum.map((s) => s / c.n);
-      state.calib = null;
-      fusion.reset();
-      log(`bias gyro (rad/s): ${state.bias.map((v) => v.toFixed(4)).join(', ')}`);
-    }
-  }
-
-  const sx = settings.invX ? -1 : 1, sy = settings.invY ? -1 : 1, sz = settings.invZ ? -1 : 1;
-  const g = pkt.gyro.map((v, i) => v - state.bias[i]);
-  const [w, x, y, z] = fusion.update(
-    sx * g[0], sy * g[1], sz * g[2],
-    sx * pkt.accel[0], sy * pkt.accel[1], sz * pkt.accel[2], dt,
-  );
+  diag.push(pkt);
+  const s = [settings.invX ? -1 : 1, settings.invY ? -1 : 1, settings.invZ ? -1 : 1];
+  const input = s.every((v) => v === 1) ? pkt
+    : { ...pkt, gyro: pkt.gyro.map((v, i) => v * s[i]), accel: pkt.accel.map((v, i) => v * s[i]) };
+  const [w, x, y, z] = fusion.update(input, performance.now());
   sensorQ.set(x, y, z, w);
-  controllerQ.copy(BASIS).multiply(sensorQ).multiply(BASIS_INV).premultiply(recenterQ);
-
+  controllerQ.copy(rawQ()).multiply(mountQ).premultiply(recenterQ);
   handleButtons(pkt.buttons);
+}
+
+function rawQ() {
+  return BASIS.clone().multiply(sensorQ).multiply(BASIS_INV);
+}
+
+function pitchOf(q) {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  return Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
 }
 
 function yawOf(q) {
@@ -95,12 +98,75 @@ function yawOf(q) {
 }
 
 function recenter() {
-  const raw = BASIS.clone().multiply(sensorQ).multiply(BASIS_INV);
-  const headYaw = yawOf(activeCamera().getWorldQuaternion(new THREE.Quaternion()));
-  const yaw = yawOf(raw);
-  recenterQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), headYaw - yaw);
-  log('recentralizado');
+  const head = activeCamera().getWorldQuaternion(new THREE.Quaternion());
+  // Pitch error goes into the body-frame offset around the controller's lateral axis.
+  // Assumes the controller is held without roll while recentering.
+  const err = pitchOf(rawQ().multiply(mountQ)) - pitchOf(head);
+  mountQ.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -err)).normalize();
+  saveMount();
+  const aligned = rawQ().multiply(mountQ);
+  recenterQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawOf(head) - yawOf(aligned));
+  controllerQ.copy(aligned).premultiply(recenterQ);
+  log(`recentralizado · offset de inclinação ${mountPitchDeg().toFixed(1)}°`);
 }
+
+// ---------- Diagnostics ----------
+const diag = {
+  recording: false,
+  rows: [],
+  push(pkt) { if (this.recording) this.rows.push({ t: performance.now(), pkt }); },
+};
+
+function summarize(rows) {
+  const n = rows.length;
+  if (n < 10) return `poucos pacotes (${n}). O controle está enviando dados?`;
+  const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const std = (a) => { const m = avg(a); return Math.sqrt(avg(a.map((v) => (v - m) ** 2))); };
+  const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const f = (v, d = 3) => v.toFixed(d);
+  const vec = (k, src = (r) => r.pkt) => [0, 1, 2].map((i) => rows.map((r) => src(r)[k][i]));
+  const dur = (rows[n - 1].t - rows[0].t) / 1000;
+  const wall = rows.slice(1).map((r, i) => r.t - rows[i].t);
+  const dev = rows.slice(1).map((r, i) => (r.pkt.timestamp - rows[i].pkt.timestamp + 2 ** 32) % 2 ** 32);
+  const f1dt = rows.map((r) => (r.pkt.frame1.timestamp - r.pkt.timestamp + 2 ** 32) % 2 ** 32);
+  const acc = vec('accel').map(avg);
+  const accN = Math.hypot(...acc);
+  const gyr = vec('gyro');
+  const acc1 = vec('accel', (r) => r.pkt.frame1).map(avg);
+  const mag = vec('mag').map(avg);
+  const ctl = new THREE.Euler().setFromQuaternion(rawQ(), 'YXZ');
+  return [
+    `pacotes ${n} em ${f(dur, 2)}s = ${f(n / dur, 1)}/s`,
+    `intervalo navegador: med ${f(med(wall), 1)}ms max ${f(Math.max(...wall), 1)}ms rajada(<3ms) ${Math.round((wall.filter((v) => v < 3).length / wall.length) * 100)}%`,
+    `ts dispositivo Δ: med ${med(dev)} min ${Math.min(...dev)} max ${Math.max(...dev)} ≈ ${Math.round(dev.reduce((s, v) => s + v, 0) / dur)} ticks/s`,
+    `frame1 ts-ts0: med ${med(f1dt)}`,
+    `accel média [${acc.map((v) => f(v / accN)).join(', ')}] |a|=${f(accN, 4)}`,
+    `accel frame1 [${acc1.map((v) => f(v / (Math.hypot(...acc1) || 1))).join(', ')}]`,
+    `gyro média [${gyr.map((a) => f(avg(a), 4)).join(', ')}] desvio [${gyr.map((a) => f(std(a), 4)).join(', ')}]`,
+    `mag média [${mag.map((v) => f(v, 1)).join(', ')}]`,
+    `fusão: bias [${fusion.bias.map((v) => f(v, 4)).join(', ')}] relógio ${fusion.usingDeviceClock ? Math.round(fusion.clock.ticksPerSec) + ' ticks/s' : 'navegador'}`,
+    `pose bruta: pitch ${f(THREE.MathUtils.radToDeg(ctl.x), 1)}° roll ${f(THREE.MathUtils.radToDeg(ctl.z), 1)}° · offset montagem ${f(mountPitchDeg(), 1)}°`,
+    `ajustes: inv ${+settings.invX}${+settings.invY}${+settings.invZ} be ${+settings.bigEndian} β ${settings.beta}`,
+  ].join('\n');
+}
+
+$('#diag-run').addEventListener('click', () => {
+  if (!state.pkt) { $('#diag-out').textContent = 'conecte o controle primeiro'; return; }
+  diag.rows = [];
+  diag.recording = true;
+  $('#diag-out').textContent = 'medindo 3 s… mantenha o controle nivelado, apontando para frente, parado';
+  setTimeout(() => {
+    diag.recording = false;
+    $('#diag-out').textContent = summarize(diag.rows);
+  }, 3000);
+});
+$('#diag-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#diag-out').textContent); log('diagnóstico copiado'); }
+  catch { log('não consegui copiar — selecione o texto manualmente'); }
+});
+$('#reset-mount').addEventListener('click', () => {
+  mountQ.identity(); saveMount(); log('offset de montagem zerado');
+});
 
 function handleButtons(b) {
   const p = state.prevButtons;

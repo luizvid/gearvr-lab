@@ -34,7 +34,8 @@ tracker
   .on('back', () => onBack())
   .on('volUp', () => setSpan(settings.spanDeg - 5))
   .on('volDown', () => setSpan(settings.spanDeg + 5))
-  .on('bias', () => toast('GIROSCÓPIO CALIBRADO'));
+  .on('bias', () => toast('GIROSCÓPIO CALIBRADO'))
+  .on('biasRetry', () => toast('MANTENHA O CONTROLE PARADO'));
 
 function feed(pkt) {
   rateCount++;
