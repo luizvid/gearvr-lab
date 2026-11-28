@@ -1,5 +1,6 @@
 import { GearVRController, ACTIVATION_VARIANTS, parsePacket } from './gearvr.js';
 import { AimTracker } from './aim.js';
+import { loadAxes } from './imu.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#game');
@@ -17,7 +18,9 @@ try { best = Number(localStorage.getItem('pulso-best')) || 0; } catch {}
 // ---------- Input ----------
 const tracker = new AimTracker({
   spanDeg: settings.spanDeg, invertX: settings.invertX, invertY: settings.invertY, smoothing: settings.smoothing,
+  axes: loadAxes(),
 });
+const axesCalibrated = !!loadAxes();
 let ctrl = null;
 let input = null; // 'controller' | 'mouse'
 const mouse = { x: 0, y: 0, down: false };
@@ -65,6 +68,7 @@ function pointer() {
 // ---------- Menu wiring ----------
 const connEl = $('#conn');
 function setConn(text, state) { connEl.textContent = `controle: ${text}`; connEl.dataset.state = state || ''; }
+$('#axes-hint').hidden = axesCalibrated;
 
 const variantSel = $('#in-variant');
 Object.keys(ACTIVATION_VARIANTS).forEach((k) => variantSel.append(new Option(k, k)));

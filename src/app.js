@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GearVRController, ACTIVATION_VARIANTS, CMD, parsePacket } from './gearvr.js';
-import { ImuFusion } from './imu.js';
+import { ImuFusion, loadAxes, saveAxes, clearAxes, solveAxes } from './imu.js';
 
 const $ = (s) => document.querySelector(s);
 const logEl = $('#log');
@@ -38,7 +38,7 @@ $('#reset-settings').addEventListener('click', () => {
 });
 
 // ---------- Controller state ----------
-const fusion = new ImuFusion({ beta: settings.beta });
+const fusion = new ImuFusion({ beta: settings.beta, axes: loadAxes() });
 fusion
   .on('bias', ({ bias, std }) => log(`bias gyro (rad/s): ${bias.map((v) => v.toFixed(4)).join(', ')} · ruído ${std.toFixed(4)}`))
   .on('biasRetry', (std) => log(`controle mexeu durante a calibração (ruído ${std.toFixed(3)}), repetindo — deixe parado`))
@@ -78,6 +78,7 @@ function onData(pkt) {
   const input = s.every((v) => v === 1) ? pkt
     : { ...pkt, gyro: pkt.gyro.map((v, i) => v * s[i]), accel: pkt.accel.map((v, i) => v * s[i]) };
   const [w, x, y, z] = fusion.update(input, performance.now());
+  wizardFeed(pkt, fusion.lastDt);
   sensorQ.set(x, y, z, w);
   controllerQ.copy(rawQ()).multiply(mountQ).premultiply(recenterQ);
   handleButtons(pkt.buttons);
@@ -109,6 +110,103 @@ function recenter() {
   controllerQ.copy(aligned).premultiply(recenterQ);
   log(`recentralizado · offset de inclinação ${mountPitchDeg().toFixed(1)}°`);
 }
+
+// ---------- Axis calibration wizard ----------
+// Finds how the IMU is mounted inside the controller from three gestures.
+const WIZ = [
+  null,
+  { kind: 'still', text: '1/3 · Deite o controle na mesa, botões para cima, ponta apontando para frente. Não toque nele (3 s).' },
+  { kind: 'turn', key: 'yawTurn', text: '2/3 · Sem tirar da mesa, gire o controle ~90° para a DIREITA (sentido horário visto de cima). Depois aperte o GATILHO.' },
+  { kind: 'turn', key: 'pitchUp', text: '3/3 · Pegue o controle apontando para frente e levante a PONTA ~45° para cima, sem girar o pulso. Depois aperte o GATILHO.' },
+];
+const wizard = { step: 0, still: null, acc: null, data: {} };
+const wizText = (t) => { $('#wiz-text').textContent = t; };
+
+function wizardStart() {
+  if (!state.pkt) { wizText('Conecte o controle primeiro.'); return; }
+  Object.assign(wizard, { step: 1, data: {}, acc: null, still: { samples: [], t0: performance.now() } });
+  $('#wiz-out').textContent = '';
+  document.body.classList.add('wizard');
+  wizText(WIZ[1].text);
+}
+
+function wizardCancel(msg = 'Cancelado.') {
+  wizard.step = 0;
+  document.body.classList.remove('wizard');
+  wizText(msg);
+}
+
+function wizardFeed(pkt, dt) {
+  const s = WIZ[wizard.step];
+  if (!s) return;
+  if (s.kind === 'still') {
+    const st = wizard.still;
+    st.samples.push(pkt);
+    if (performance.now() - st.t0 < 3000) return;
+    const avg = (k, i) => st.samples.reduce((acc, p) => acc + p[k][i], 0) / st.samples.length;
+    const gm = [0, 1, 2].map((i) => avg('gyro', i));
+    const noise = Math.max(...[0, 1, 2].map((i) => Math.sqrt(st.samples.reduce((acc, p) => acc + (p.gyro[i] - gm[i]) ** 2, 0) / st.samples.length)));
+    if (noise > 0.03) {
+      Object.assign(st, { samples: [], t0: performance.now() });
+      wizText(`Detectei movimento (ruído ${noise.toFixed(3)}). ${WIZ[1].text}`);
+      return;
+    }
+    fusion.bias = gm;
+    fusion.restStd = Math.min(0.04, Math.max(0.008, noise * 3));
+    wizard.data.gravity = [0, 1, 2].map((i) => avg('accel', i));
+    wizard.data.noise = noise;
+    wizardNext();
+    return;
+  }
+  for (let i = 0; i < 3; i++) wizard.acc[i] += (pkt.gyro[i] - fusion.bias[i]) * dt;
+}
+
+function wizardNext() {
+  const s = WIZ[wizard.step];
+  if (s?.kind === 'turn') wizard.data[s.key] = [...wizard.acc];
+  if (s?.kind === 'still' && !wizard.data.gravity) return; // still step ends by itself
+  wizard.step++;
+  if (wizard.step < WIZ.length) {
+    wizard.acc = [0, 0, 0];
+    wizText(WIZ[wizard.step].text);
+    return;
+  }
+  try {
+    const { axes, report } = solveAxes(wizard.data);
+    saveAxes(axes);
+    fusion.setAxes(axes);
+    mountQ.identity(); saveMount();
+    recenterQ.identity();
+    // Manual axis inversions are superseded by the calibrated axes.
+    for (const k of ['invX', 'invY', 'invZ']) {
+      settings[k] = false;
+      const el = document.querySelector(`[data-setting="${k}"]`);
+      if (el) el.checked = false;
+    }
+    saveSettings();
+    const f = (v) => `[${v.map((x) => x.toFixed(2)).join(', ')}]`;
+    $('#wiz-out').textContent = [
+      `ponta (F) ${f(axes.F)} · cima (U) ${f(axes.U)} · direita (R) ${f(axes.R)} · gyro ${axes.gyroSign > 0 ? 'normal' : 'invertido'}`,
+      `giro medido ${report.yawDeg.toFixed(0)}° (pureza ${(report.yawPurity * 100).toFixed(0)}%) · ponta ${report.pitchDeg.toFixed(0)}° (pureza ${(report.pitchPurity * 100).toFixed(0)}%)`,
+      `ruído parado ${wizard.data.noise.toFixed(4)} rad/s`,
+    ].join('\n');
+    wizardCancel('Pronto! Eixos salvos. Aponte para frente e faça Home + Gatilho.');
+    log('eixos calibrados');
+  } catch (e) {
+    wizard.step = 3;
+    wizard.acc = [0, 0, 0];
+    wizText(`${e.message}. Vamos repetir: ${WIZ[3].text}`);
+    if (/direita/.test(e.message)) { wizard.step = 2; wizText(`${e.message}. Vamos repetir: ${WIZ[2].text}`); }
+  }
+}
+
+$('#wiz-start').addEventListener('click', wizardStart);
+$('#wiz-next').addEventListener('click', () => wizard.step > 0 && wizardNext());
+$('#wiz-cancel').addEventListener('click', () => wizardCancel());
+$('#wiz-reset').addEventListener('click', () => {
+  clearAxes(); fusion.setAxes(null); mountQ.identity(); saveMount();
+  wizText('Eixos voltaram ao padrão.');
+});
 
 // ---------- Diagnostics ----------
 const diag = {
@@ -146,6 +244,7 @@ function summarize(rows) {
     `mag média [${mag.map((v) => f(v, 1)).join(', ')}]`,
     `fusão: bias [${fusion.bias.map((v) => f(v, 4)).join(', ')}] relógio ${fusion.usingDeviceClock ? Math.round(fusion.clock.ticksPerSec) + ' ticks/s' : 'navegador'}`,
     `pose bruta: pitch ${f(THREE.MathUtils.radToDeg(ctl.x), 1)}° roll ${f(THREE.MathUtils.radToDeg(ctl.z), 1)}° · offset montagem ${f(mountPitchDeg(), 1)}°`,
+    `eixos: F [${fusion.axes.F.map((v) => f(v, 2)).join(', ')}] U [${fusion.axes.U.map((v) => f(v, 2)).join(', ')}] gyro ${fusion.axes.gyroSign} · repouso ${f(fusion.restStd, 3)}`,
     `ajustes: inv ${+settings.invX}${+settings.invY}${+settings.invZ} be ${+settings.bigEndian} β ${settings.beta}`,
   ].join('\n');
 }
@@ -170,9 +269,10 @@ $('#reset-mount').addEventListener('click', () => {
 
 function handleButtons(b) {
   const p = state.prevButtons;
-  // HOME held + TRIGGER = recenter; TRIGGER alone = interact.
+  // HOME held + TRIGGER = recenter; TRIGGER alone = interact (or advance the axis wizard).
   if (b.trigger && !p.trigger) {
-    if (b.home) recenter();
+    if (wizard.step > 0) wizardNext();
+    else if (b.home) recenter();
     else onTrigger();
   }
   if (b.back && !p.back && stereo.active) stopStereo();

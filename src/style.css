@@ -12,6 +12,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
   max-height: 100vh; overflow-y: auto;
 }
 body.stereo #hud { display: none; }
+body.wizard #wiz-text { color: var(--accent); font-size: 15px; font-weight: 600; }
 header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 h1 { font-size: 18px; margin: 0; flex: 1; }
 h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 8px 0 6px; }

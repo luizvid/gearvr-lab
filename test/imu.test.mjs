@@ -1,6 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ImuFusion } from '../src/imu.js';
+import { ImuFusion, solveAxes } from '../src/imu.js';
+
+// Hypothetical mounting: tip along sensor -z, buttons (up) along sensor +y, right along +x.
+const MOUNT = { R: [1, 0, 0], F: [0, 0, -1], U: [0, 1, 0] };
+const scale = (v, s) => v.map((x) => x * s);
+const close = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+
+test('solveAxes recovers a rotated IMU mounting', () => {
+  const { axes, report } = solveAxes({
+    gravity: scale(MOUNT.U, 0.98),
+    yawTurn: scale(MOUNT.U, -Math.PI / 2), // turn right = clockwise about up
+    pitchUp: scale(MOUNT.R, Math.PI / 4), // tip up = positive about right
+  });
+  assert.equal(axes.gyroSign, 1);
+  assert.ok(close(axes.R, MOUNT.R) && close(axes.F, MOUNT.F) && close(axes.U, MOUNT.U), JSON.stringify(axes));
+  assert.ok(Math.abs(report.yawDeg - 90) < 1e-6 && Math.abs(report.pitchDeg - 45) < 1e-6);
+});
+
+test('solveAxes detects an inverted gyro', () => {
+  const { axes } = solveAxes({
+    gravity: MOUNT.U,
+    yawTurn: scale(MOUNT.U, Math.PI / 2),
+    pitchUp: scale(MOUNT.R, -Math.PI / 4),
+  });
+  assert.equal(axes.gyroSign, -1);
+  assert.ok(close(axes.F, MOUNT.F), JSON.stringify(axes));
+});
+
+test('solveAxes rejects gestures that are too small', () => {
+  assert.throws(() => solveAxes({ gravity: [0, 0, 1], yawTurn: [0, 0, -0.1], pitchUp: [0.8, 0, 0] }), /direita/);
+  assert.throws(() => solveAxes({ gravity: [0, 0, 1], yawTurn: [0, 0, -1.5], pitchUp: [0.1, 0, 0] }), /ponta/);
+});
+
+test('with calibrated axes, flat = level, rolling the wrist changes roll, not yaw', () => {
+  const f = new ImuFusion({ beta: 0, autoBias: false, axes: { ...MOUNT, gyroSign: 1 } });
+  let t = 0;
+  f.update({ gyro: [0, 0, 0], accel: MOUNT.U }, (t += 10));
+  // Roll = rotation about the tip axis (sensor -z): 60 deg.
+  for (let i = 0; i < 100; i++) f.update({ gyro: scale(MOUNT.F, Math.PI / 3), accel: MOUNT.U }, (t += 10));
+  const [w, x, y, z] = f.q;
+  const tip = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
+  assert.ok(close(tip, [0, 1, 0], 0.03), `tip moved: ${tip}`); // tip direction unchanged
+  const rollAngle = 2 * Math.atan2(y, w); // rotation about body +y (tip)
+  assert.ok(Math.abs(rollAngle - Math.PI / 3) < 0.03, `roll=${rollAngle}`);
+});
 
 const pkt = (gyro = [0, 0, 0], timestamp) => ({ gyro, accel: [0, 0, 1], timestamp });
 

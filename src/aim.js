@@ -43,7 +43,7 @@ export class AimTracker {
       smoothing: true,
       ...opts,
     };
-    this.fusion = new ImuFusion({ beta: this.opts.fusionBeta });
+    this.fusion = new ImuFusion({ beta: this.opts.fusionBeta, axes: this.opts.axes || null });
     this.fusion
       .on('bias', (d) => this.emit('bias', d))
       .on('biasRetry', (std) => this.emit('biasRetry', std));

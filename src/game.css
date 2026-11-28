@@ -28,6 +28,8 @@ button.primary { background: linear-gradient(90deg, var(--cyan), #5fa8ff); color
 .muted { color: var(--muted); }
 .big { font-size: clamp(48px, 12vw, 96px); font-weight: 700; margin: 0; color: var(--cyan); }
 #conn[data-state=connected] { color: var(--cyan); }
+.warn { color: var(--gold); }
+.warn a { color: inherit; }
 #conn[data-state=error] { color: var(--red); }
 
 .howto { display: grid; gap: 8px; margin: 18px 0 10px; }
