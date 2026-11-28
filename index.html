@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Gear VR Lab</title>
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<main id="hud">
+  <header>
+    <h1>Gear VR Lab</h1>
+    <span id="status" data-state="idle">idle</span>
+    <span id="rate" class="mono">0 Hz</span>
+  </header>
+
+  <section class="card">
+    <h2>Controle</h2>
+    <div class="row">
+      <button id="connect" class="primary">Conectar</button>
+      <button id="disconnect">Desconectar</button>
+    </div>
+    <label class="field">Ativação
+      <select id="variant"></select>
+    </label>
+    <div class="row">
+      <button id="reactivate">Reativar</button>
+      <button id="calibrate">Calibrar gyro (parado)</button>
+      <button id="recenter">Recentralizar</button>
+    </div>
+    <details>
+      <summary>Comandos manuais</summary>
+      <div class="row wrap">
+        <button data-cmd="SENSOR">0100 sensor</button>
+        <button data-cmd="VR_MODE">0800 vr</button>
+        <button data-cmd="KEEP_ALIVE">0400 keepalive</button>
+        <button data-cmd="CALIBRATE">0300 calibrate</button>
+        <button data-cmd="LPM_DISABLE">0700 lpm off</button>
+        <button data-cmd="OFF">0000 off</button>
+      </div>
+    </details>
+  </section>
+
+  <section class="card grid2">
+    <div>
+      <h2>Orientação (3DOF)</h2>
+      <dl class="mono">
+        <dt>yaw</dt><dd id="yaw">—</dd>
+        <dt>pitch</dt><dd id="pitch">—</dd>
+        <dt>roll</dt><dd id="roll">—</dd>
+      </dl>
+      <h2>Touchpad</h2>
+      <div class="pad"><span id="pad-dot"></span></div>
+      <p class="mono small">x <span id="tx">—</span> · y <span id="ty">—</span></p>
+    </div>
+    <div>
+      <h2>Botões</h2>
+      <div class="btns">
+        <span data-btn="trigger">Trigger</span>
+        <span data-btn="touchpad">Pad click</span>
+        <span data-btn="home">Home</span>
+        <span data-btn="back">Back</span>
+        <span data-btn="volUp">Vol +</span>
+        <span data-btn="volDown">Vol −</span>
+      </div>
+      <p class="small muted">Segure Home ~1s para recentralizar.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>VR</h2>
+    <div class="row">
+      <button id="vr" class="primary">Entrar em VR (WebXR)</button>
+      <button id="stereo">Estéreo (fallback)</button>
+    </div>
+    <label class="check"><input type="checkbox" id="gyro-look"> Olhar com o giroscópio do celular (modo mono)</label>
+    <details>
+      <summary>Lentes / IPD (fallback estéreo)</summary>
+      <label class="field">IPD (mm) <output data-out="ipd"></output><input type="range" min="54" max="74" step="0.5" data-setting="ipd"></label>
+      <label class="field">Largura física da tela (mm) <output data-out="screenW"></output><input type="range" min="120" max="170" step="0.5" data-setting="screenW"></label>
+      <label class="field">k1 <output data-out="k1"></output><input type="range" min="0" max="0.8" step="0.01" data-setting="k1"></label>
+      <label class="field">k2 <output data-out="k2"></output><input type="range" min="0" max="0.8" step="0.01" data-setting="k2"></label>
+      <label class="field">Raio de normalização (mm) <output data-out="radius"></output><input type="range" min="20" max="60" step="1" data-setting="radius"></label>
+      <label class="field">FOV vertical (°) <output data-out="fov"></output><input type="range" min="60" max="120" step="1" data-setting="fov"></label>
+      <label class="field">Zoom <output data-out="zoom"></output><input type="range" min="0.6" max="1.6" step="0.01" data-setting="zoom"></label>
+    </details>
+    <details>
+      <summary>Fusão / eixos (debug)</summary>
+      <label class="field">Madgwick β <output data-out="beta"></output><input type="range" min="0.01" max="0.5" step="0.01" data-setting="beta"></label>
+      <label class="check"><input type="checkbox" data-setting="invX"> inverter eixo X</label>
+      <label class="check"><input type="checkbox" data-setting="invY"> inverter eixo Y</label>
+      <label class="check"><input type="checkbox" data-setting="invZ"> inverter eixo Z</label>
+      <label class="check"><input type="checkbox" data-setting="bigEndian"> int16 big-endian</label>
+      <button id="reset-settings">Restaurar padrões</button>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Raw</h2>
+    <p class="mono small">accel <span id="accel">—</span></p>
+    <p class="mono small">gyro rad/s <span id="gyro">—</span></p>
+    <p class="mono small">temp <span id="temp">—</span></p>
+    <pre id="raw" class="mono small"></pre>
+    <h2>Log</h2>
+    <pre id="log" class="mono small"></pre>
+  </section>
+
+  <section class="card small muted">
+    <h2>Se não conectar</h2>
+    <ol>
+      <li>Desparear o controle nas configurações Bluetooth do Android.</li>
+      <li>Chrome com permissões "Dispositivos próximos" e Localização; Bluetooth e localização ligados.</li>
+      <li>Acordar o controle (trigger ou Home) logo antes de Conectar.</li>
+      <li>Trocar as pilhas AAA.</li>
+      <li>Reset: segurar Home + Back até o LED piscar.</li>
+      <li>Conecta mas 0 Hz: troque a variante de ativação e clique Reativar.</li>
+    </ol>
+  </section>
+</main>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

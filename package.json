@@ -1,0 +1,8 @@
+{
+  "name": "gearvr-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/gearvr.test.mjs"
+  }
+}
