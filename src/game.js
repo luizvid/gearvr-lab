@@ -7,9 +7,11 @@ const canvas = $('#game');
 const ctx = canvas.getContext('2d');
 
 // ---------- Settings ----------
-const DEFAULTS = { spanDeg: 40, invertX: false, invertY: false, smoothing: true };
+const SPAN_MIN = 8, SPAN_MAX = 60;
+const DEFAULTS = { spanDeg: 20, invertX: false, invertY: false, smoothing: true };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('pulso-settings') || '{}')); } catch {}
+if (settings.spanDeg === 40) settings.spanDeg = DEFAULTS.spanDeg; // old default was too wide for a TV
 const save = () => { try { localStorage.setItem('pulso-settings', JSON.stringify(settings)); } catch {} };
 
 let best = 0;
@@ -35,8 +37,8 @@ tracker
   })
   .on('fire', () => onFire())
   .on('back', () => onBack())
-  .on('volUp', () => setSpan(settings.spanDeg - 5))
-  .on('volDown', () => setSpan(settings.spanDeg + 5))
+  .on('volUp', () => setSpan(Math.round(settings.spanDeg * 0.85)))
+  .on('volDown', () => setSpan(Math.round(settings.spanDeg / 0.85)))
   .on('bias', () => toast('GIROSCÓPIO CALIBRADO'))
   .on('biasRetry', () => toast('MANTENHA O CONTROLE PARADO'));
 
@@ -46,12 +48,12 @@ function feed(pkt) {
 }
 
 function setSpan(v) {
-  settings.spanDeg = Math.max(15, Math.min(90, v));
+  settings.spanDeg = Math.max(SPAN_MIN, Math.min(SPAN_MAX, v));
   tracker.set({ spanDeg: settings.spanDeg });
   $('#in-span').value = settings.spanDeg;
   $('#out-span').textContent = settings.spanDeg;
   save();
-  toast(`SENSIBILIDADE ${settings.spanDeg}°`);
+  toast(`${settings.spanDeg}° PARA CRUZAR A TELA`);
 }
 
 function pointer() {

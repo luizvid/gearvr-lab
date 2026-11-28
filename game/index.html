@@ -29,13 +29,15 @@
       <div><kbd>HOME</kbd> + <kbd>GATILHO</kbd><span>centraliza a mira (aponte para o meio da TV)</span></div>
       <div><kbd>GATILHO</kbd><span>dispara / começa</span></div>
       <div><kbd>BACK</kbd><span>pausa / volta</span></div>
-      <div><kbd>VOL ±</kbd><span>sensibilidade</span></div>
+      <div><kbd>VOL +</kbd><span>mira mais rápida (menos movimento)</span></div>
+      <div><kbd>VOL −</kbd><span>mira mais lenta (mais precisa)</span></div>
     </div>
 
     <details>
       <summary>Ajustes</summary>
       <label>Ângulo para cruzar a tela <output id="out-span"></output>°
-        <input id="in-span" type="range" min="15" max="90" step="1"></label>
+        <input id="in-span" type="range" min="8" max="60" step="1"></label>
+      <p class="small muted">Menor = menos movimento do braço. Durante o jogo: Vol + reduz, Vol − aumenta.</p>
       <label class="check"><input id="in-invx" type="checkbox"> inverter horizontal</label>
       <label class="check"><input id="in-invy" type="checkbox"> inverter vertical</label>
       <label class="check"><input id="in-smooth" type="checkbox"> suavizar mira</label>
